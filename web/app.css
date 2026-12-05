@@ -26,6 +26,13 @@ h1 { font-size: 16px; letter-spacing: -.02em; }
 .badge::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: #899687; vertical-align: 1px; }
 html .badge[data-working="true"] { color: #196a37; background: #dcfce7; border-color: #86c99d; }
 .badge[data-working="true"]::before { background: #218347; }
+.idle-badge { font-size: 10px; padding: 5px 8px; }
+.idle-coffee { display: inline-block; position: relative; margin-left: 4px; font-size: 12px; }
+.idle-coffee::before { content: ''; position: absolute; left: 35%; top: -3px; width: 4px; height: 6px; border-left: 1px solid currentColor; border-radius: 50%; opacity: .65; }
+@media (prefers-reduced-motion: no-preference) {
+  .idle-coffee::before { animation: coffee-steam 1.8s ease-out infinite; }
+  @keyframes coffee-steam { from { transform: translateY(2px); opacity: 0; } 40% { opacity: .65; } to { transform: translateY(-4px); opacity: 0; } }
+}
 .badge[data-working="true"]::after { content: '...'; display: inline-block; width: 3ch; overflow: hidden; vertical-align: bottom; }
 @media (prefers-reduced-motion: no-preference) {
   .badge[data-working="true"]::after { animation: working-dots 1.2s steps(4, end) infinite; }
