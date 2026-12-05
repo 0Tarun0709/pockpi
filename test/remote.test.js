@@ -12,7 +12,7 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
   process.env.PI_CODING_AGENT_DIR = state;
   const { default: extension } = await import('../extensions/pocket/index.ts');
   const events = {}, commands = {};
-  let url, code, qrLines, busy = false, aborts = 0;
+  let url, code, qrLines, busy = false, aborts = 0, sessionName = 'Example session';
   const first = { provider: 'example', id: 'first', name: 'First model', headers: { 'x-private': 'not-for-browser' } };
   const second = { provider: 'example', id: 'second', name: 'Second model' };
   const outside = { provider: 'example', id: 'outside', name: 'Outside scope' };
@@ -26,7 +26,7 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
     get model() { return activeModel; },
     modelRegistry: { getAvailable: () => [first, second, outside] },
     scopedModels: [{ model: first }, { model: second }],
-    sessionManager: { getSessionName: () => 'Example session', getBranch: () => [
+    sessionManager: { getSessionName: () => sessionName, getBranch: () => [
       { type: 'custom', customType: 'pi-pocket-prompt', data: { via: 'tailscale' } },
       { type: 'message', message: { role: 'user', content: '**literal**' } },
       { type: 'message', message: { role: 'assistant', timestamp: 1000, content: [ { type: 'text', text: '# Heading\n\n**bold**\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n```js\nhello()\n```\n\n<img src=x onerror="alert(1)"><script>alert(1)</script> [bad](javascript:alert(1))' }, { type: 'toolCall', id: 'old', name: 'read', arguments: { path: 'x' } } ] } },
@@ -59,6 +59,21 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
   const selectModel = (model, headers = {}) => fetch(url + '/api/model', { method: 'POST', headers: { cookie, origin: url, 'content-type': 'application/json', ...headers }, body: JSON.stringify(model) });
   let dom;
   try {
+    const page = await (await fetch(url, { headers: { cookie } })).text();
+    const assetPath = page.match(/src="(\/highlight\.js\?v=[a-f0-9]+)"/)[1];
+    const asset = await fetch(url + assetPath, { headers: { cookie } });
+    assert.equal(asset.headers.get('cache-control'), 'private, max-age=31536000, immutable');
+    assert.equal((await fetch(url + assetPath)).headers.get('cache-control'), 'no-store');
+    assert.equal((await fetch(url + '/highlight.js', { headers: { cookie } })).headers.get('cache-control'), 'no-store');
+    assert.equal((await fetch(url + '/api/session', { headers: { cookie } })).headers.get('cache-control'), 'no-store');
+    const compressed = await fetch(url + '/highlight.js', { headers: { cookie, 'accept-encoding': 'gzip' } });
+    assert.equal(compressed.headers.get('content-encoding'), 'gzip');
+    assert.ok((await compressed.text()).length > 1000);
+    assert.equal((await fetch(url + '/api/session', { headers: { cookie } }).then(r => r.json())).name, 'Example session');
+    sessionName = '';
+    assert.equal((await fetch(url + '/api/session', { headers: { cookie } }).then(r => r.json())).name, '**literal**');
+    assert.equal((await fetch(url + '/api/sessions', { headers: { cookie } }).then(r => r.json()))[0].name, '**literal**');
+    sessionName = 'Example session';
     assert.equal((await fetch(url + '/api/models')).status, 401);
     assert.deepEqual(await (await fetch(url + '/api/models', { headers: { cookie } })).json(), [{ provider: first.provider, id: first.id, name: first.name }, second]);
     assert.equal((await selectModel(second, { origin: 'https://other.example' })).status, 403);
@@ -84,8 +99,21 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
     assert.equal(sessions.open, true);
     for (let i = 0; i < 50 && sessions.querySelector('.session-list').hidden; i++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.equal(sessions.querySelector('.session-list').hidden, false);
-    assert.equal(sessions.querySelector('[aria-current="page"] strong').textContent, 'Example session');
+    assert.equal(sessions.querySelector('[aria-current="page"] strong').textContent, state.split('/').at(-1));
+    assert.equal(sessions.querySelector('[aria-current="page"] small').textContent, 'Example session');
+    sessionName = 'A longer session name that should be shortened';
+    for (let i = 0; i < 100 && sessions.querySelector('small').title !== sessionName; i++) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(sessions.querySelector('small').textContent, 'A longer session name th…');
+    assert.equal(sessions.querySelector('small').title, sessionName);
+    sessionName = 'Example session';
+    for (let i = 0; i < 100 && sessions.querySelector('small').title !== sessionName; i++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.equal(sessions.querySelector('.badge').textContent, 'Idle');
+    const group = sessions.querySelector('.session-list details');
+    assert.equal(group.querySelector('summary').textContent, state.split('/').filter(Boolean).slice(-2).join('/'));
+    assert.equal(group.querySelector('summary').title, state);
+    assert.equal(group.open, true);
+    group.open = false;
+    await new Promise(resolve => setTimeout(resolve, 20));
     const search = sessions.querySelector('#session-search');
     search.value = 'no such session';
     search.dispatchEvent(new dom.window.Event('input'));
@@ -94,6 +122,10 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
     search.value = 'EXAMPLE';
     search.dispatchEvent(new dom.window.Event('input'));
     assert.equal(sessions.querySelector('.session-list').hidden, false);
+    assert.equal(group.open, true);
+    search.value = '';
+    search.dispatchEvent(new dom.window.Event('input'));
+    assert.equal(group.open, false);
     assert.equal(sessions.querySelector('#stop-all, #disconnect-tailscale'), null);
     sessions.querySelector('#close-sessions').click();
     assert.equal(sessions.open, false);

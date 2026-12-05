@@ -4,7 +4,7 @@ import { createServer, request, type IncomingMessage, type ServerResponse } from
 import { Server } from "node:net";
 import { join, resolve } from "node:path";
 
-export type SharedSession = { id: string; name: string; project: string; busy: boolean; waiting: boolean; gateway: boolean };
+export type SharedSession = { id: string; name: string; project: string; directory: string; busy: boolean; waiting: boolean; gateway: boolean };
 export const sessionId = /^[a-f0-9]{24}$/;
 
 export function sessionDirectory(stateDir: string) {
@@ -39,7 +39,8 @@ export function sessionRequest(directory: string, id: string, path: string, meth
 
 export async function listSessions(directory: string): Promise<SharedSession[]> {
   const ids = await checkDirectory(directory).then(() => readdir(directory)).catch((error) => { if (error.code !== "ENOENT") throw error; return []; });
-  const sessions = await Promise.all(ids.filter(id => sessionId.test(id)).map(id => new Promise<SharedSession | undefined>(resolve => {
+  type SessionInfo = SharedSession & { processId?: number; piSessionId?: string };
+  const sessions = await Promise.all(ids.filter(id => sessionId.test(id)).map(id => new Promise<SessionInfo | undefined>(resolve => {
     const outgoing = sessionRequest(directory, id, "/internal/info");
     outgoing.setTimeout(1000, () => outgoing.destroy());
     outgoing.on("response", async res => {
@@ -56,5 +57,15 @@ export async function listSessions(directory: string): Promise<SharedSession[]> 
     });
     outgoing.end();
   })));
-  return sessions.filter((session): session is SharedSession => Boolean(session)).sort((a, b) => Number(b.gateway) - Number(a.gateway) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const seen = new Set<string>();
+  return sessions.filter((session): session is SessionInfo => Boolean(session))
+    .sort((a, b) => Number(b.gateway) - Number(a.gateway) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+    .filter(session => {
+      if (!session.processId || !session.piSessionId) return true;
+      const key = `${session.processId}:${session.piSessionId}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .map(({ processId: _processId, piSessionId: _piSessionId, ...session }) => session);
 }

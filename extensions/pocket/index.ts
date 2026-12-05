@@ -1,7 +1,9 @@
 import { createServer, type Server } from "node:http";
+import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { promisify } from "node:util";
+import { gzipSync } from "node:zlib";
 import { readFile, writeFile, unlink, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -41,6 +43,7 @@ export default function (pi: ExtensionAPI) {
   let localServer: Server | undefined;
   let shared: Awaited<ReturnType<typeof openSession>> | undefined;
   let messages: DisplayMessage[] = [];
+  let firstPrompt = "";
   let streaming: DisplayMessage | undefined;
   let thinking: ThinkingMessage | undefined;
   let waiting: { kind: string; title?: string } | undefined;
@@ -280,7 +283,14 @@ export default function (pi: ExtensionAPI) {
       Promise.all([...assets].map(async ([url, path]) => [url, path.endsWith(".ts") ? stripTypeScriptTypes(await readFile(path, "utf8")) : await readFile(path)] as const)),
     ]);
     const staticFiles = new Map(assetBodies);
-    const handler = createHandler(ctx, { html, pairPage, staticFiles });
+    compressedAssets.clear();
+    const versions = new Map(assetBodies.map(([url, body]) => [url, createHash("sha256").update(body).digest("hex").slice(0, 16)]));
+    const versionPage = (page: Buffer) => {
+      let result = page.toString();
+      for (const [url, version] of versions) result = result.replaceAll(`"${url}"`, `"${url}?v=${version}"`);
+      return result;
+    };
+    const handler = createHandler(ctx, { html: versionPage(html), pairPage: versionPage(pairPage), staticFiles, versions });
     if (!sessionActive || disabled || generation !== startingGeneration) throw new Error("PockPi stopped during startup.");
     const handle = (isLocal: boolean) => {
       const route = handler(isLocal);
@@ -315,8 +325,9 @@ export default function (pi: ExtensionAPI) {
 
   }
 
+  const compressedAssets = new Map<string, Buffer>();
   function createHandler(ctx: import("@earendil-works/pi-coding-agent").ExtensionContext, assets?: {
-    html: Buffer; pairPage: Buffer; staticFiles: Map<string, string | Buffer>;
+    html: string; pairPage: string; staticFiles: Map<string, string | Buffer>; versions: Map<string, string>;
   }) {
     const availableModels = () => {
       const available = ctx.modelRegistry.getAvailable();
@@ -332,7 +343,7 @@ export default function (pi: ExtensionAPI) {
         return;
       }
       if (internal && (!shared || !sessionActive || disabled || existsSync(disabledFile))) { res.writeHead(503).end(); return; }
-      const info = () => ({ name: ctx.sessionManager.getSessionName?.() || basename(ctx.cwd), project: basename(ctx.cwd), busy: !ctx.isIdle(), waiting: Boolean(waiting), gateway: Boolean(server?.listening) });
+      const info = () => ({ name: ctx.sessionManager.getSessionName?.()?.trim() || firstPrompt || "New session", project: basename(ctx.cwd), directory: ctx.cwd, processId: process.pid, piSessionId: ctx.sessionManager.getSessionId?.(), busy: !ctx.isIdle(), waiting: Boolean(waiting), gateway: Boolean(server?.listening) });
       if (internal && req.method === "GET" && url === "/internal/info") { res.writeHead(200).end(JSON.stringify(info())); return; }
       if (internal && !/^(GET \/api\/(session|models)|POST \/api\/(prompt|stop|model))$/.test(`${req.method} ${url}`)) { res.writeHead(404).end(); return; }
       const host = req.headers.host;
@@ -369,6 +380,7 @@ export default function (pi: ExtensionAPI) {
         res.setHeader("Referrer-Policy", "no-referrer");
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(isLocal || (browser && url === "/") ? assets?.html : assets?.pairPage);
       } else if (!internal && req.method === "GET" && url === "/pair.js") {
+        if (req.url === `${url}?v=${assets?.versions.get(url)}`) res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
         res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" }).end(assets?.staticFiles.get(url));
       } else if (!internal && !isLocal && !browser) {
         res.writeHead(401).end("Pair this browser using /remote pair on the laptop.");
@@ -412,7 +424,14 @@ export default function (pi: ExtensionAPI) {
         outgoing.end(body);
       } else if (req.method === "GET" && assets?.staticFiles.has(url)) {
         const type = url.endsWith(".css") ? "text/css" : "text/javascript";
-        res.writeHead(200, { "Content-Type": `${type}; charset=utf-8` }).end(assets?.staticFiles.get(url));
+        if (req.url === `${url}?v=${assets.versions.get(url)}`) res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+        const content = assets.staticFiles.get(url)!;
+        res.setHeader("Vary", "Accept-Encoding");
+        if (/(?:^|,)\s*gzip\s*(?:,|$)/i.test(req.headers["accept-encoding"] ?? "")) {
+          if (!compressedAssets.has(url)) compressedAssets.set(url, gzipSync(content));
+          res.setHeader("Content-Encoding", "gzip");
+          res.writeHead(200, { "Content-Type": `${type}; charset=utf-8` }).end(compressedAssets.get(url));
+        } else res.writeHead(200, { "Content-Type": `${type}; charset=utf-8` }).end(content);
       } else if (req.method === "GET" && req.url === "/api/session") {
         res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
           messages: streaming ? [...messages, streaming] : messages,
@@ -580,6 +599,11 @@ export default function (pi: ExtensionAPI) {
     sessionActive = true;
     generation++;
     loadHistory(ctx.sessionManager.getBranch());
+    firstPrompt = "";
+    for (const entry of ctx.sessionManager.getEntries?.() ?? ctx.sessionManager.getBranch()) {
+      if (entry.type === "message") rememberFirstPrompt(entry.message);
+      if (firstPrompt) break;
+    }
     try {
       const configured = await readFile(originFile, "utf8");
       if (!/^https:\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.ts\.net$/.test(configured)) throw new Error("Invalid Tailscale origin");
@@ -635,7 +659,15 @@ export default function (pi: ExtensionAPI) {
     } else if (type === "thinking_end") finishThinking();
     streaming = display(event.message);
   });
+  function rememberFirstPrompt(message: unknown) {
+    if (firstPrompt) return;
+    const item = display(message);
+    if (item?.role !== "user") return;
+    const text = item.text.replace(/\s+/g, " ").trim();
+    firstPrompt = text.length > 80 ? `${text.slice(0, 79)}…` : text;
+  }
   pi.on("message_end", async (event) => {
+    rememberFirstPrompt(event.message);
     if (event.message.role === "assistant") {
       finishThinking();
       if (!thinking && event.message.content.some(part => part.type === "thinking")) addThinking("done");
