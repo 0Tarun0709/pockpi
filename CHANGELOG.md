@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-05
+
+### Added
+
+- Group running sessions by directory with collapsible sections, session names
+  or first-message previews, and animated working and idle indicators.
+- Show the Pi mark as the browser tab icon.
+
+### Changed
+
+- Compress and cache versioned web assets to improve repeat visits.
+- Avoid showing duplicate registrations from the same Pi process and session.
+
 ## [0.2.0] - 2026-11-21
 
 ### Added
@@ -75,7 +88,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   emergency stop and disable remote access.
 - Installable Pi package, setup and security documentation, and MIT license.
 
-[Unreleased]: https://github.com/0Tarun0709/pockpi/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/0Tarun0709/pockpi/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/0Tarun0709/pockpi/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/0Tarun0709/pockpi/compare/v0.1.5...v0.2.0
 [0.1.5]: https://github.com/0Tarun0709/pockpi/compare/480ff3f...v0.1.5
 [0.1.4]: https://github.com/0Tarun0709/pockpi/compare/6364ed9...480ff3f
