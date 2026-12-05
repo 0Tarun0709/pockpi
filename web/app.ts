@@ -58,7 +58,8 @@ drawer.addEventListener('click', event => {
   const { left, right } = drawer.getBoundingClientRect();
   if (event.target === drawer && (event.clientX < left || event.clientX >= right)) drawer.close();
 });
-const sessionList = document.querySelector<HTMLUListElement>('.session-list')!;
+const sessionList = document.querySelector<HTMLElement>('.session-list')!;
+const collapsedDirectories = new Set<string>();
 const sessionTabs = document.querySelector<HTMLElement>('.session-tabs')!;
 const showSessionTabs = document.querySelector<HTMLInputElement>('#show-session-tabs')!;
 showSessionTabs.checked = localStorage.getItem('pockpi-session-tabs') === 'true';
@@ -75,6 +76,10 @@ function filterSessions() {
   for (const row of sessionList.querySelectorAll('li')) {
     row.hidden = !row.dataset.search?.includes(query);
     if (!row.hidden) matches++;
+  }
+  for (const group of sessionList.querySelectorAll('details')) {
+    group.hidden = !group.querySelector('li:not([hidden])');
+    group.open = Boolean(query) || !collapsedDirectories.has(group.dataset.directory!);
   }
   sessionList.hidden = !matches;
   sessionEmpty.hidden = Boolean(matches);
@@ -97,9 +102,27 @@ async function refreshSessions() {
     if (serialized === lastSessions) return;
     lastSessions = serialized;
     const tabs: HTMLAnchorElement[] = [];
-    sessionList.replaceChildren(...sessions.map(session => {
+    const groups = new Map<string, HTMLDetailsElement>();
+    for (const session of sessions) {
+      const directory = session.directory || session.project;
+      let group = groups.get(directory);
+      if (!group) {
+        group = document.createElement('details');
+        group.dataset.directory = directory;
+        group.open = !collapsedDirectories.has(directory);
+        const summary = document.createElement('summary');
+        summary.textContent = directory.split(/[\\/]+/).filter(Boolean).slice(-2).join('/') || directory;
+        summary.title = directory;
+        group.append(summary, document.createElement('ul'));
+        group.addEventListener('toggle', () => {
+          if (sessionSearch.value.trim()) return;
+          if (group!.open) collapsedDirectories.delete(directory);
+          else collapsedDirectories.add(directory);
+        });
+        groups.set(directory, group);
+      }
       const row = document.createElement('li');
-      row.dataset.search = `${session.name} ${session.project}`.toLowerCase();
+      row.dataset.search = `${session.name} ${session.project} ${directory}`.toLowerCase();
       const link = document.createElement('a');
       link.href = `/?session=${encodeURIComponent(session.id)}`;
       const current = selectedSession === session.id || (!selectedSession && session.gateway);
@@ -122,12 +145,13 @@ async function refreshSessions() {
       tabs.push(tab);
       const title = document.createElement('span');
       const name = document.createElement('strong');
-      name.textContent = session.name;
+      name.textContent = session.project;
       title.append(name);
       if (session.project !== session.name) {
-        const project = document.createElement('small');
-        project.textContent = session.project;
-        title.append(project);
+        const subtitle = document.createElement('small');
+        subtitle.textContent = [...session.name].length > 25 ? `${[...session.name].slice(0, 24).join('')}…` : session.name;
+        subtitle.title = session.name;
+        title.append(subtitle);
       }
       const badge = document.createElement('span');
       badge.className = 'badge';
@@ -135,8 +159,9 @@ async function refreshSessions() {
       badge.dataset.working = String(session.busy && !session.waiting);
       link.append(title, badge);
       row.append(link);
-      return row;
-    }));
+      group.querySelector('ul')!.append(row);
+    }
+    sessionList.replaceChildren(...groups.values());
     const changedTabs = tabs.length !== sessionTabs.childElementCount ||
       tabs.some((tab, index) => !tab.isEqualNode(sessionTabs.children[index] ?? null));
     const firstTabs = !sessionTabs.childElementCount;

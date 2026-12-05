@@ -34,7 +34,12 @@ test('local browser needs no pairing, while the existing Tailscale port remains 
     assert.match(await page.text(), /id="composer"/);
     const session = await fetch(localUrl + '/api/session');
     assert.equal(session.status, 200);
-    assert.equal((await session.json()).local, true);
+    const initial = await session.json();
+    assert.equal(initial.local, true);
+    assert.equal(initial.name, 'New session');
+    await events.message_end({ message: { role: 'user', content: [{ type: 'text', text: '  First\n' + 'x'.repeat(100) }] } });
+    const named = await (await fetch(localUrl + '/api/session')).json();
+    assert.equal(named.name, 'First ' + 'x'.repeat(73) + '…');
     assert.equal((await fetch(remoteUrl + '/api/session')).status, 401);
     const spoofed = await new Promise((resolve, reject) => {
       const req = request(remoteUrl + '/api/session', { headers: { host: new URL(localUrl).host, 'x-forwarded-host': new URL(localUrl).host } }, res => { res.resume(); resolve(res.statusCode); });

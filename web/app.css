@@ -26,6 +26,11 @@ h1 { font-size: 16px; letter-spacing: -.02em; }
 .badge::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: #899687; vertical-align: 1px; }
 html .badge[data-working="true"] { color: #196a37; background: #dcfce7; border-color: #86c99d; }
 .badge[data-working="true"]::before { background: #218347; }
+.badge[data-working="true"]::after { content: '...'; display: inline-block; width: 3ch; overflow: hidden; vertical-align: bottom; }
+@media (prefers-reduced-motion: no-preference) {
+  .badge[data-working="true"]::after { animation: working-dots 1.2s steps(4, end) infinite; }
+  @keyframes working-dots { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+}
 main { flex: 1; overflow-y: auto; overflow-anchor: none; padding: 12px clamp(12px, 4vw, 20px); }
 .activity { margin: 12px 0; border: 1px solid var(--border, #465046); border-radius: 8px; }
 .activity > summary { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; padding: 8px 10px; font-size: 13px; color: var(--muted, #a8b4a5); list-style: none; }
@@ -124,7 +129,10 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid #c5e4a4; outli
 .drawer-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
 .drawer-heading h2 { font-size: 20px; }
 .drawer-heading button { display: grid; place-items: center; background: var(--panel, #252c25); color: inherit; }
-.session-list { list-style: none; margin: 0; padding: 0; }
+.session-list { margin: 0; padding: 0; }
+.session-list details + details { margin-top: 12px; }
+.session-list summary { cursor: pointer; padding: 10px 4px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.session-list ul { list-style: none; margin: 0; padding: 0; }
 #session-search { width: 100%; min-height: 44px; margin-bottom: 12px; padding: 8px 12px; background: var(--panel, #252c25); color: inherit; border: 1px solid var(--border, #465046); border-radius: 8px; font: inherit; }
 .session-list li + li { margin-top: 2px; }
 .session-list a { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; padding: 10px 12px; border-radius: 10px; background: var(--panel, #252c25); color: inherit; font-size: 14px; text-decoration: none; }
