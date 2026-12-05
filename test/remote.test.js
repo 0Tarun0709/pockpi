@@ -107,7 +107,8 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
     assert.equal(sessions.querySelector('small').title, sessionName);
     sessionName = 'Example session';
     for (let i = 0; i < 100 && sessions.querySelector('small').title !== sessionName; i++) await new Promise(resolve => setTimeout(resolve, 20));
-    assert.equal(sessions.querySelector('.badge').textContent, 'Idle');
+    assert.equal(sessions.querySelector('.badge').textContent, 'Idle☕');
+    assert.equal(sessions.querySelector('.idle-coffee').getAttribute('aria-hidden'), 'true');
     const group = sessions.querySelector('.session-list details');
     assert.equal(group.querySelector('summary').textContent, state.split('/').filter(Boolean).slice(-2).join('/'));
     assert.equal(group.querySelector('summary').title, state);

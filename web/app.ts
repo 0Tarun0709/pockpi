@@ -157,6 +157,14 @@ async function refreshSessions() {
       badge.className = 'badge';
       badge.textContent = session.waiting ? 'Waiting' : session.busy ? 'Working' : 'Idle';
       badge.dataset.working = String(session.busy && !session.waiting);
+      if (!session.busy && !session.waiting) {
+        badge.classList.add('idle-badge');
+        const coffee = document.createElement('span');
+        coffee.className = 'idle-coffee';
+        coffee.setAttribute('aria-hidden', 'true');
+        coffee.textContent = '☕';
+        badge.append(coffee);
+      }
       link.append(title, badge);
       row.append(link);
       group.querySelector('ul')!.append(row);
