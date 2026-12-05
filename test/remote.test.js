@@ -92,6 +92,7 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
     }
     const document = dom.window.document;
     assert.equal(document.title, 'PockPi');
+    assert.match(document.querySelector('link[rel="icon"]').href, /^data:image\/svg\+xml,/);
     assert.equal(document.querySelector('.brand h1').textContent, 'Example session');
     const sessions = document.querySelector('#session-drawer');
     assert.equal(sessions.open, false);
