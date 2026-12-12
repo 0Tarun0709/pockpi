@@ -44,6 +44,7 @@ export default function (pi: ExtensionAPI) {
   let shared: Awaited<ReturnType<typeof openSession>> | undefined;
   let messages: DisplayMessage[] = [];
   let firstPrompt = "";
+  let lastActiveAt: number | undefined;
   let streaming: DisplayMessage | undefined;
   let thinking: ThinkingMessage | undefined;
   let waiting: { kind: string; title?: string } | undefined;
@@ -343,7 +344,7 @@ export default function (pi: ExtensionAPI) {
         return;
       }
       if (internal && (!shared || !sessionActive || disabled || existsSync(disabledFile))) { res.writeHead(503).end(); return; }
-      const info = () => ({ name: ctx.sessionManager.getSessionName?.()?.trim() || firstPrompt || "New session", project: basename(ctx.cwd), directory: ctx.cwd, processId: process.pid, piSessionId: ctx.sessionManager.getSessionId?.(), busy: !ctx.isIdle(), waiting: Boolean(waiting), gateway: Boolean(server?.listening) });
+      const info = () => ({ name: ctx.sessionManager.getSessionName?.()?.trim() || firstPrompt || "New session", project: basename(ctx.cwd), directory: ctx.cwd, processId: process.pid, piSessionId: ctx.sessionManager.getSessionId?.(), busy: !ctx.isIdle(), waiting: Boolean(waiting), gateway: Boolean(server?.listening), lastActiveAt });
       if (internal && req.method === "GET" && url === "/internal/info") { res.writeHead(200).end(JSON.stringify(info())); return; }
       if (internal && !/^(GET \/api\/(session|models)|POST \/api\/(prompt|stop|model))$/.test(`${req.method} ${url}`)) { res.writeHead(404).end(); return; }
       const host = req.headers.host;
@@ -600,9 +601,12 @@ export default function (pi: ExtensionAPI) {
     generation++;
     loadHistory(ctx.sessionManager.getBranch());
     firstPrompt = "";
+    lastActiveAt = undefined;
     for (const entry of ctx.sessionManager.getEntries?.() ?? ctx.sessionManager.getBranch()) {
-      if (entry.type === "message") rememberFirstPrompt(entry.message);
-      if (firstPrompt) break;
+      if (entry.type !== "message" || !isSessionActivity(entry.message.role)) continue;
+      rememberFirstPrompt(entry.message);
+      const timestamp = Date.parse(entry.timestamp);
+      if (Number.isFinite(timestamp) && (lastActiveAt === undefined || timestamp > lastActiveAt)) lastActiveAt = timestamp;
     }
     try {
       const configured = await readFile(originFile, "utf8");
@@ -666,7 +670,11 @@ export default function (pi: ExtensionAPI) {
     const text = item.text.replace(/\s+/g, " ").trim();
     firstPrompt = text.length > 80 ? `${text.slice(0, 79)}…` : text;
   }
+  function isSessionActivity(role: string) {
+    return role === "user" || role === "assistant" || role === "toolResult";
+  }
   pi.on("message_end", async (event) => {
+    if (isSessionActivity(event.message.role)) lastActiveAt = Date.now();
     rememberFirstPrompt(event.message);
     if (event.message.role === "assistant") {
       finishThinking();

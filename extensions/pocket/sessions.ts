@@ -4,7 +4,7 @@ import { createServer, request, type IncomingMessage, type ServerResponse } from
 import { Server } from "node:net";
 import { join, resolve } from "node:path";
 
-export type SharedSession = { id: string; name: string; project: string; directory: string; busy: boolean; waiting: boolean; gateway: boolean };
+export type SharedSession = { id: string; name: string; project: string; directory: string; busy: boolean; waiting: boolean; gateway: boolean; lastActiveAt?: number };
 export const sessionId = /^[a-f0-9]{24}$/;
 
 export function sessionDirectory(stateDir: string) {

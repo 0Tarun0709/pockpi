@@ -144,7 +144,8 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid #c5e4a4; outli
 .session-list li + li { margin-top: 2px; }
 .session-list a { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; padding: 10px 12px; border-radius: 10px; background: var(--panel, #252c25); color: inherit; font-size: 14px; text-decoration: none; }
 .session-list a:hover, .session-list a[aria-current] { box-shadow: inset 0 0 0 1px currentColor; }
-.session-list small { display: block; font-size: 12px; }
+.session-list small, .session-list time { display: block; font-size: 12px; }
+.session-list time { color: var(--muted, #a8b4a5); }
 .session-list strong { overflow-wrap: anywhere; }
 #session-empty { color: var(--muted, #a8b4a5); font-size: 14px; }
 .sessions-panel p { margin-top: 8px; color: #a8b4a5; line-height: 1.5; overflow-wrap: anywhere; }
