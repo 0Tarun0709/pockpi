@@ -90,6 +90,17 @@ const selectedSession = new URLSearchParams(location.search).get('session');
 const api = (action: string) => selectedSession ? `/api/sessions/${encodeURIComponent(selectedSession)}/${action}` : `/api/${action}`;
 let lastSessions: string | undefined;
 let loadingSessions = false;
+function updateSessionTimes() {
+  const now = Date.now();
+  for (const time of sessionList.querySelectorAll('time')) {
+    const minutes = Math.max(0, Math.floor((now - Date.parse(time.dateTime)) / 60_000));
+    const age = minutes >= 1440 ? `${Math.floor(minutes / 1440)}d ago`
+      : minutes >= 60 ? `${Math.floor(minutes / 60)}h ago`
+      : minutes >= 1 ? `${minutes}m ago` : 'just now';
+    const label = `Last active ${age}`;
+    if (time.textContent !== label) time.textContent = label;
+  }
+}
 async function refreshSessions() {
   if (stoppedAll || loadingSessions) return;
   loadingSessions = true;
@@ -99,7 +110,7 @@ async function refreshSessions() {
     const sessions: SharedSession[] = await response.json();
     if (stoppedAll) return;
     const serialized = JSON.stringify(sessions);
-    if (serialized === lastSessions) return;
+    if (serialized === lastSessions) { if (drawer.open) updateSessionTimes(); return; }
     lastSessions = serialized;
     const tabs: HTMLAnchorElement[] = [];
     const groups = new Map<string, HTMLDetailsElement>();
@@ -153,6 +164,13 @@ async function refreshSessions() {
         subtitle.title = session.name;
         title.append(subtitle);
       }
+      const lastActive = new Date(session.lastActiveAt ?? NaN);
+      if (Number.isFinite(lastActive.getTime())) {
+        const time = document.createElement('time');
+        time.dateTime = lastActive.toISOString();
+        time.title = lastActive.toLocaleString();
+        title.append(time);
+      }
       const badge = document.createElement('span');
       badge.className = 'badge';
       badge.textContent = session.waiting ? 'Waiting' : session.busy ? 'Working' : 'Idle';
@@ -170,6 +188,7 @@ async function refreshSessions() {
       group.querySelector('ul')!.append(row);
     }
     sessionList.replaceChildren(...groups.values());
+    updateSessionTimes();
     const changedTabs = tabs.length !== sessionTabs.childElementCount ||
       tabs.some((tab, index) => !tab.isEqualNode(sessionTabs.children[index] ?? null));
     const firstTabs = !sessionTabs.childElementCount;

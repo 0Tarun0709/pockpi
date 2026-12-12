@@ -17,6 +17,9 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
   const second = { provider: 'example', id: 'second', name: 'Second model' };
   const outside = { provider: 'example', id: 'outside', name: 'Outside scope' };
   let activeModel = first;
+  const day = 86_400_000;
+  const lastActiveAt = Date.now() - 3.5 * day;
+  let browserClockOffset = 0;
   extension({ registerCommand(name, command) { commands[name] = command; }, registerEntryRenderer() {}, on(name, handler) { events[name] = handler; }, sendUserMessage() {}, async setModel(model) { activeModel = model; return true; } });
   // Tests use an ephemeral port so an active PockPi session can keep its fixed port.
   const listen = Server.prototype.listen;
@@ -28,10 +31,11 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
     scopedModels: [{ model: first }, { model: second }],
     sessionManager: { getSessionName: () => sessionName, getBranch: () => [
       { type: 'custom', customType: 'pi-pocket-prompt', data: { via: 'tailscale' } },
-      { type: 'message', message: { role: 'user', content: '**literal**' } },
+      { type: 'message', timestamp: new Date(lastActiveAt - day).toISOString(), message: { role: 'user', content: '**literal**' } },
       { type: 'message', message: { role: 'assistant', timestamp: 1000, content: [ { type: 'text', text: '# Heading\n\n**bold**\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n```js\nhello()\n```\n\n<img src=x onerror="alert(1)"><script>alert(1)</script> [bad](javascript:alert(1))' }, { type: 'toolCall', id: 'old', name: 'read', arguments: { path: 'x' } } ] } },
       { type: 'message', message: { role: 'toolResult', timestamp: 4000, toolCallId: 'old', toolName: 'read', content: [{ type: 'text', text: 'file contents' }], isError: false } },
-      { type: 'message', message: { role: 'assistant', content: [{ type: 'text', text: 'Continuing.' }] } },
+      { type: 'message', timestamp: new Date(lastActiveAt).toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: 'Continuing.' }] } },
+      { type: 'session_info', timestamp: new Date().toISOString(), name: 'Example session' },
     ] },
     isIdle: () => !busy,
     abort: () => { aborts++; },
@@ -72,7 +76,9 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
     assert.equal((await fetch(url + '/api/session', { headers: { cookie } }).then(r => r.json())).name, 'Example session');
     sessionName = '';
     assert.equal((await fetch(url + '/api/session', { headers: { cookie } }).then(r => r.json())).name, '**literal**');
-    assert.equal((await fetch(url + '/api/sessions', { headers: { cookie } }).then(r => r.json()))[0].name, '**literal**');
+    const [listedSession] = await fetch(url + '/api/sessions', { headers: { cookie } }).then(r => r.json());
+    assert.equal(listedSession.name, '**literal**');
+    assert.equal(listedSession.lastActiveAt, lastActiveAt);
     sessionName = 'Example session';
     assert.equal((await fetch(url + '/api/models')).status, 401);
     assert.deepEqual(await (await fetch(url + '/api/models', { headers: { cookie } })).json(), [{ provider: first.provider, id: first.id, name: first.name }, second]);
@@ -82,6 +88,8 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
     dom = await JSDOM.fromURL(url, {
       resources: { interceptors: [requestInterceptor(request => fetch(request.url, { headers: { cookie } }))] }, runScripts: 'dangerously',
       beforeParse(window) {
+        const now = window.Date.now;
+        window.Date.now = () => now() + browserClockOffset;
         window.fetch = (path, options) => fetch(new URL(path, url), { ...options, headers: { ...options?.headers, origin: url, cookie } });
         window.HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
         window.HTMLDialogElement.prototype.close ??= function () { this.open = false; };
@@ -102,6 +110,14 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
     assert.equal(sessions.querySelector('.session-list').hidden, false);
     assert.equal(sessions.querySelector('[aria-current="page"] strong').textContent, state.split('/').at(-1));
     assert.equal(sessions.querySelector('[aria-current="page"] small').textContent, 'Example session');
+    const activityTime = sessions.querySelector('time');
+    assert.equal(activityTime.dateTime, new Date(lastActiveAt).toISOString());
+    assert.equal(activityTime.textContent, 'Last active 3d ago');
+    browserClockOffset = day;
+    for (let i = 0; i < 100 && activityTime.textContent !== 'Last active 4d ago'; i++) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(activityTime.textContent, 'Last active 4d ago');
+    assert.equal(sessions.querySelector('time'), activityTime);
+    browserClockOffset = 0;
     sessionName = 'A longer session name that should be shortened';
     for (let i = 0; i < 100 && sessions.querySelector('small').title !== sessionName; i++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.equal(sessions.querySelector('small').textContent, 'A longer session name th…');
@@ -241,6 +257,7 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
     document.querySelector('#open-sessions').click();
     for (let i = 0; i < 50 && sessions.querySelector('.badge')?.textContent !== 'Waiting'; i++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.equal(sessions.querySelector('.badge').textContent, 'Waiting');
+    assert.equal(sessions.querySelector('time').textContent, 'Last active just now');
     assert.equal(tabs.querySelector('[aria-current="page"]').dataset.state, 'waiting');
     showTabs.checked = false;
     showTabs.dispatchEvent(new dom.window.Event('change'));
