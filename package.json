@@ -30,6 +30,7 @@
     ]
   },
   "scripts": {
+    "release:approve": "./scripts/approve-npm-release.sh",
     "test": "node --test",
     "typecheck": "tsc --noEmit"
   },
