@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-12
+
+### Added
+
+- Show when each Pi session was last active in the session drawer, based on
+  conversation activity rather than browser visits.
+
 ## [0.3.0] - 2026-12-05
 
 ### Added
@@ -88,7 +95,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   emergency stop and disable remote access.
 - Installable Pi package, setup and security documentation, and MIT license.
 
-[Unreleased]: https://github.com/0Tarun0709/pockpi/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/0Tarun0709/pockpi/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/0Tarun0709/pockpi/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/0Tarun0709/pockpi/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/0Tarun0709/pockpi/compare/v0.1.5...v0.2.0
 [0.1.5]: https://github.com/0Tarun0709/pockpi/compare/480ff3f...v0.1.5
