@@ -20,6 +20,7 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
   const day = 86_400_000;
   const lastActiveAt = Date.now() - 3.5 * day;
   let browserClockOffset = 0;
+  let emptySessionList = true;
   extension({ registerCommand(name, command) { commands[name] = command; }, registerEntryRenderer() {}, on(name, handler) { events[name] = handler; }, sendUserMessage() {}, async setModel(model) { activeModel = model; return true; } });
   // Tests use an ephemeral port so an active PockPi session can keep its fixed port.
   const listen = Server.prototype.listen;
@@ -90,7 +91,9 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
       beforeParse(window) {
         const now = window.Date.now;
         window.Date.now = () => now() + browserClockOffset;
-        window.fetch = (path, options) => fetch(new URL(path, url), { ...options, headers: { ...options?.headers, origin: url, cookie } });
+        window.fetch = (path, options) => path === '/api/sessions' && emptySessionList
+          ? Promise.resolve(Response.json([]))
+          : fetch(new URL(path, url), { ...options, headers: { ...options?.headers, origin: url, cookie } });
         window.HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
         window.HTMLDialogElement.prototype.close ??= function () { this.open = false; };
       },
@@ -106,8 +109,26 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
     assert.equal(sessions.open, false);
     document.querySelector('#open-sessions').click();
     assert.equal(sessions.open, true);
-    for (let i = 0; i < 50 && sessions.querySelector('.session-list').hidden; i++) await new Promise(resolve => setTimeout(resolve, 20));
-    assert.equal(sessions.querySelector('.session-list').hidden, false);
+    const list = sessions.querySelector('.session-list');
+    const empty = sessions.querySelector('#session-empty');
+    const hint = sessions.querySelector('#session-help');
+    for (let i = 0; i < 50 && empty.textContent === 'Connecting to Pi…'; i++) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(list.hidden, true);
+    assert.equal(empty.textContent, 'No running sessions with PockPi loaded.');
+    assert.equal(hint.hidden, false);
+    assert.equal(hint.querySelector('strong').textContent, 'Missing a session?');
+    assert.match(hint.textContent, /installed and loaded.*\/reload.*same Pi profile.*don’t need to run \/remote/s);
+    const search = sessions.querySelector('#session-search');
+    search.value = 'no such session';
+    search.dispatchEvent(new dom.window.Event('input'));
+    assert.equal(empty.textContent, 'No matching sessions.');
+    search.value = '';
+    search.dispatchEvent(new dom.window.Event('input'));
+    emptySessionList = false;
+    for (let i = 0; i < 150 && list.hidden; i++) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(list.hidden, false);
+    assert.equal(empty.hidden, true);
+    assert.equal(hint.hidden, false);
     assert.equal(sessions.querySelector('[aria-current="page"] strong').textContent, state.split('/').at(-1));
     assert.equal(sessions.querySelector('[aria-current="page"] small').textContent, 'Example session');
     const activityTime = sessions.querySelector('time');
@@ -138,11 +159,12 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
     assert.equal(group.open, true);
     group.open = false;
     await new Promise(resolve => setTimeout(resolve, 20));
-    const search = sessions.querySelector('#session-search');
     search.value = 'no such session';
     search.dispatchEvent(new dom.window.Event('input'));
     assert.equal(sessions.querySelector('.session-list').hidden, true);
-    assert.equal(sessions.querySelector('#session-empty').textContent, 'No matching sessions.');
+    assert.equal(empty.hidden, false);
+    assert.equal(empty.textContent, 'No matching sessions.');
+    assert.equal(hint.hidden, false);
     search.value = 'EXAMPLE';
     search.dispatchEvent(new dom.window.Event('input'));
     assert.equal(sessions.querySelector('.session-list').hidden, false);

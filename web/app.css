@@ -147,7 +147,9 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid #c5e4a4; outli
 .session-list small, .session-list time { display: block; font-size: 12px; }
 .session-list time { color: var(--muted, #a8b4a5); }
 .session-list strong { overflow-wrap: anywhere; }
-#session-empty { color: var(--muted, #a8b4a5); font-size: 14px; }
+#session-empty, #session-help { color: var(--muted, #a8b4a5); font-size: 14px; }
+#session-help { margin-top: 16px; line-height: 1.5; }
+#session-help strong { display: block; }
 .sessions-panel p { margin-top: 8px; color: #a8b4a5; line-height: 1.5; overflow-wrap: anywhere; }
 .sessions-panel button { display: block; width: 100%; height: auto; margin-top: 10px; padding: 9px; border: 1px solid #657361; border-radius: 8px; background: transparent; color: inherit; font-size: 12px; text-align: left; }
 html .sessions-panel button.danger { display: flex; align-items: center; gap: 8px; background: #c83232; color: #fff; border-color: #c83232; font-weight: 700; }
