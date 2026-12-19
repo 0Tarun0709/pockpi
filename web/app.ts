@@ -187,6 +187,8 @@ async function refreshSessions() {
       row.append(link);
       group.querySelector('ul')!.append(row);
     }
+    const focusedLink = document.activeElement;
+    const focusedSessionHref = focusedLink instanceof HTMLAnchorElement && sessionList.contains(focusedLink) ? focusedLink.href : undefined;
     sessionList.replaceChildren(...groups.values());
     updateSessionTimes();
     const changedTabs = tabs.length !== sessionTabs.childElementCount ||
@@ -201,6 +203,10 @@ async function refreshSessions() {
     sessionTabs.hidden = !showSessionTabs.checked || !tabs.length;
     if (firstTabs && !sessionTabs.hidden) sessionTabs.querySelector('[aria-current]')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
     filterSessions();
+    if (focusedSessionHref) {
+      const links = sessionList.querySelectorAll<HTMLAnchorElement>('details[open] li:not([hidden]) a');
+      [...links].find(link => link.href === focusedSessionHref)?.focus({ preventScroll: true });
+    }
   } catch {
     lastSessions = undefined;
     sessionTabs.hidden = true;

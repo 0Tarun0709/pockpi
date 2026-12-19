@@ -118,10 +118,16 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
     assert.equal(activityTime.textContent, 'Last active 4d ago');
     assert.equal(sessions.querySelector('time'), activityTime);
     browserClockOffset = 0;
+    const focusedSession = sessions.querySelector('a[aria-current="page"]');
+    focusedSession.focus();
+    assert.equal(document.activeElement, focusedSession);
     sessionName = 'A longer session name that should be shortened';
     for (let i = 0; i < 100 && sessions.querySelector('small').title !== sessionName; i++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.equal(sessions.querySelector('small').textContent, 'A longer session name th…');
     assert.equal(sessions.querySelector('small').title, sessionName);
+    const renamedSession = sessions.querySelector('a[aria-current="page"]');
+    assert.equal(renamedSession.href, focusedSession.href);
+    assert.equal(document.activeElement, renamedSession);
     sessionName = 'Example session';
     for (let i = 0; i < 100 && sessions.querySelector('small').title !== sessionName; i++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.equal(sessions.querySelector('.badge').textContent, 'Idle☕');
