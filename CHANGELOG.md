@@ -6,10 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-24
+
 ### Fixed
 
 - Open long web transcripts with the latest 30 turns. Load older messages on
   demand and send only transcript changes during polling.
+- Preserve keyboard focus in the session switcher when a session is renamed
+  ([#8](https://github.com/0Tarun0709/pockpi/issues/8)).
+
+### Security
+
+- Update DOMPurify to address a high-severity advisory in the HTML sanitizer.
 
 ## [0.3.1] - 2026-12-12
 
@@ -100,7 +108,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   emergency stop and disable remote access.
 - Installable Pi package, setup and security documentation, and MIT license.
 
-[Unreleased]: https://github.com/0Tarun0709/pockpi/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/0Tarun0709/pockpi/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/0Tarun0709/pockpi/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/0Tarun0709/pockpi/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/0Tarun0709/pockpi/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/0Tarun0709/pockpi/compare/v0.1.5...v0.2.0
