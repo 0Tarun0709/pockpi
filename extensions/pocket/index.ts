@@ -11,6 +11,8 @@ import { createRequire, stripTypeScriptTypes } from "node:module";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Pairing } from "./auth.ts";
+import { Transcript, display, historyHead, type TextMessage, type ThinkingMessage } from "./transcript.ts";
+export type { DisplayMessage, TextMessage, ThinkingMessage, ToolMessage } from "./transcript.ts";
 import { prepareTailscale } from "./tailscale.ts";
 import { openSession, listSessions, sessionRequest, sessionDirectory, sessionId } from "./sessions.ts";
 
@@ -26,26 +28,14 @@ const disabledFile = join(stateDir, "remote-disabled");
 const originFile = join(stateDir, "tailscale-origin");
 const directory = sessionDirectory(stateDir);
 
-export type ToolMessage = { role: "tool"; id: string; name: string; args: unknown; output?: unknown; startedAt?: number; endedAt?: number; state: "running" | "done" | "error" | "unknown" };
-export type TextMessage = { role: "user" | "assistant"; text: string };
-export type ThinkingMessage = { role: "thinking"; id: string; state: "running" | "done"; startedAt?: number; endedAt?: number };
-export type DisplayMessage = TextMessage | { role: "source"; via: "tailscale" | "local" } | ToolMessage | ThinkingMessage;
-
-function display(message: any): DisplayMessage | undefined {
-  if (message?.role !== "user" && message?.role !== "assistant") return;
-  const text = typeof message.content === "string" ? message.content :
-    message.content?.filter((part: any) => part.type === "text").map((part: any) => part.text).join("\n");
-  if (text) return { role: message.role as "user" | "assistant", text };
-}
-
 export default function (pi: ExtensionAPI) {
   let server: Server | undefined;
   let localServer: Server | undefined;
   let shared: Awaited<ReturnType<typeof openSession>> | undefined;
-  let messages: DisplayMessage[] = [];
+  let transcript = new Transcript();
   let firstPrompt = "";
   let lastActiveAt: number | undefined;
-  let streaming: DisplayMessage | undefined;
+  let streaming: TextMessage | undefined;
   let thinking: ThinkingMessage | undefined;
   let waiting: { kind: string; title?: string } | undefined;
   let disabled = false;
@@ -80,40 +70,16 @@ export default function (pi: ExtensionAPI) {
     } catch (error: any) { if (error.code !== "ENOENT") throw error; }
   }
 
-  function tool(id: string) {
-    return messages.find((item): item is ToolMessage => item.role === "tool" && item.id === id);
-  }
-
   function addThinking(state: ThinkingMessage["state"]) {
     // Only send activity metadata, never the contents of a reasoning block.
-    const marker: ThinkingMessage = { role: "thinking", id: `thinking:${messages.length}`, state };
+    const marker: ThinkingMessage = { role: "thinking", id: `thinking:${transcript.live.length}`, state };
     if (state === "running") marker.startedAt = Date.now();
-    messages.push(marker);
+    transcript.push(marker);
     return marker;
   }
 
-  function loadHistory(entries: ReturnType<import("@earendil-works/pi-coding-agent").SessionManager["getBranch"]>) {
-    messages = [];
-    for (const entry of entries) {
-      if (entry.type === "custom" && entry.customType === "pi-pocket-prompt") {
-        const via = (entry.data as { via?: unknown } | undefined)?.via;
-        if (via === "tailscale" || via === "local") messages.push({ role: "source", via });
-      }
-      if (entry.type !== "message") continue;
-      const message = entry.message;
-      if (message.role === "assistant" && message.content.some(part => part.type === "thinking")) addThinking("done");
-      const item = display(message);
-      if (item) messages.push(item);
-      if (message.role === "assistant") {
-        for (const part of message.content) {
-          if (part.type === "toolCall") messages.push({ role: "tool", id: part.id, name: part.name, args: part.arguments, startedAt: message.timestamp, state: "unknown" });
-        }
-      } else if (message.role === "toolResult") {
-        const existing = tool(message.toolCallId);
-        if (existing) Object.assign(existing, { output: { content: message.content, details: message.details }, endedAt: message.timestamp, state: message.isError ? "error" : "done" });
-        else messages.push({ role: "tool", id: message.toolCallId, name: message.toolName, args: undefined, output: { content: message.content, details: message.details }, state: message.isError ? "error" : "done" });
-      }
-    }
+  function resetTranscript(manager: import("@earendil-works/pi-coding-agent").ExtensionContext["sessionManager"]) {
+    transcript = new Transcript(historyHead(manager));
     streaming = undefined;
     thinking = undefined;
     waiting = undefined;
@@ -336,7 +302,7 @@ export default function (pi: ExtensionAPI) {
       return scoped?.length ? available.filter(model => scoped.some(({ model: entry }) => entry.provider === model.provider && entry.id === model.id)) : available;
     };
     return (isLocal: boolean, internal = false) => async (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => {
-      const url = (req.url ?? "").split("?", 1)[0];
+      const [url, query] = (req.url ?? "").split(/\?(.*)/s, 2);
       if (internal && req.method === "POST" && url === "/internal/stop-all") {
         if (!existsSync(disabledFile)) { res.writeHead(403).end(); return; }
         observeStopLock(ctx);
@@ -346,7 +312,7 @@ export default function (pi: ExtensionAPI) {
       if (internal && (!shared || !sessionActive || disabled || existsSync(disabledFile))) { res.writeHead(503).end(); return; }
       const info = () => ({ name: ctx.sessionManager.getSessionName?.()?.trim() || firstPrompt || "New session", project: basename(ctx.cwd), directory: ctx.cwd, processId: process.pid, piSessionId: ctx.sessionManager.getSessionId?.(), busy: !ctx.isIdle(), waiting: Boolean(waiting), gateway: Boolean(server?.listening), lastActiveAt });
       if (internal && req.method === "GET" && url === "/internal/info") { res.writeHead(200).end(JSON.stringify(info())); return; }
-      if (internal && !/^(GET \/api\/(session|models)|POST \/api\/(prompt|stop|model))$/.test(`${req.method} ${url}`)) { res.writeHead(404).end(); return; }
+      if (internal && !/^(GET \/api\/(session|history|models)|POST \/api\/(prompt|stop|model))$/.test(`${req.method} ${url}`)) { res.writeHead(404).end(); return; }
       const host = req.headers.host;
       const address = (isLocal ? localServer : server)?.address();
       const expectedHost = typeof address === "object" && address ? `127.0.0.1:${address.port}` : "";
@@ -391,7 +357,7 @@ export default function (pi: ExtensionAPI) {
         res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(sessions));
       } else if (!internal && /^\/api\/sessions\//.test(url)) {
         const [, , , id, action, extra] = url.split("/");
-        if (extra !== undefined || !sessionId.test(id) || !/^(GET (session|models)|POST (prompt|stop|model))$/.test(`${req.method} ${action}`)) { res.writeHead(404).end(); return; }
+        if (extra !== undefined || !sessionId.test(id) || !/^(GET (session|history|models)|POST (prompt|stop|model))$/.test(`${req.method} ${action}`)) { res.writeHead(404).end(); return; }
         let body: string | undefined;
         if (req.method === "POST") {
           if (req.headers.origin !== requestOrigin || req.headers["content-type"] !== "application/json") { res.writeHead(403).end(); return; }
@@ -401,7 +367,7 @@ export default function (pi: ExtensionAPI) {
           for await (const chunk of req) { body += chunk; if (body.length > limit) { res.writeHead(413).end(); return; } }
           if (disabled || existsSync(disabledFile) || generation !== requestGeneration || (isLocal ? !localEnabled : !remoteEnabled || !pairing.identify(cookie) || (requestOrigin !== localOrigin && requestOrigin !== remoteOrigin))) { res.writeHead(503).end(); return; }
         }
-        const outgoing = sessionRequest(directory, id, `/api/${action}`, req.method, {
+        const outgoing = sessionRequest(directory, id, `/api/${action}${query && (action === "session" || action === "history") ? `?${query}` : ""}`, req.method, {
           origin: "http://localhost", "content-type": "application/json", "x-pockpi-via": !isLocal && requestOrigin === remoteOrigin ? "tailscale" : "local",
         });
         outgoing.on("response", upstream => {
@@ -433,9 +399,15 @@ export default function (pi: ExtensionAPI) {
           res.setHeader("Content-Encoding", "gzip");
           res.writeHead(200, { "Content-Type": `${type}; charset=utf-8` }).end(compressedAssets.get(url));
         } else res.writeHead(200, { "Content-Type": `${type}; charset=utf-8` }).end(content);
-      } else if (req.method === "GET" && req.url === "/api/session") {
+      } else if (req.method === "GET" && url === "/api/history") {
+        const params = new URLSearchParams(query);
+        const before = params.get("before");
+        const page = params.get("transcript") === transcript.id && before ? transcript.older(before) : undefined;
+        if (!page) { res.writeHead(409).end("Transcript changed. Refresh the session and try again."); return; }
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(page));
+      } else if (req.method === "GET" && url === "/api/session") {
         res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
-          messages: streaming ? [...messages, streaming] : messages,
+          ...transcript.snapshot(new URLSearchParams(query), streaming),
           busy: !ctx.isIdle(),
           waiting,
           queued: queued.length,
@@ -588,7 +560,7 @@ export default function (pi: ExtensionAPI) {
         const prompt = queued.shift()!;
         try {
           pi.appendEntry("pi-pocket-prompt", { via: prompt.via });
-          messages.push({ role: "source", via: prompt.via });
+          transcript.push({ role: "source", via: prompt.via });
           pi.sendUserMessage(prompt.text);
         } catch (error) { queued.unshift(prompt); ctx.ui.notify(`PockPi could not send: ${error}`, "error"); }
       }
@@ -599,7 +571,7 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_start", async (_event, ctx) => {
     sessionActive = true;
     generation++;
-    loadHistory(ctx.sessionManager.getBranch());
+    resetTranscript(ctx.sessionManager);
     firstPrompt = "";
     lastActiveAt = undefined;
     for (const entry of ctx.sessionManager.getEntries?.() ?? ctx.sessionManager.getBranch()) {
@@ -636,24 +608,29 @@ export default function (pi: ExtensionAPI) {
     catch (error) { ctx.ui.notify(`PockPi could not register this session: ${error}`, "error"); }
   });
 
-  pi.on("session_tree", async (_event, ctx) => { loadHistory(ctx.sessionManager.getBranch()); });
+  pi.on("session_tree", async (_event, ctx) => { resetTranscript(ctx.sessionManager); });
   pi.on("ui_prompt_start", async (event) => { waiting = { kind: event.kind, title: event.title }; });
   pi.on("ui_prompt_end", async () => { waiting = undefined; });
   pi.on("tool_execution_start", async (event) => {
-    messages.push({ role: "tool", id: event.toolCallId, name: event.toolName, args: event.args, startedAt: Date.now(), state: "running" });
+    transcript.push({ role: "tool", id: event.toolCallId, name: event.toolName, args: event.args, startedAt: Date.now(), state: "running" });
   });
   pi.on("tool_execution_update", async (event) => {
-    const item = tool(event.toolCallId);
-    if (item) item.output = event.partialResult;
+    const item = transcript.tools.get(event.toolCallId);
+    if (item) { item.output = event.partialResult; transcript.changed(item); }
   });
   pi.on("tool_execution_end", async (event) => {
-    const item = tool(event.toolCallId);
-    if (item) Object.assign(item, { output: event.result, endedAt: Date.now(), state: event.isError ? "error" : "done" });
+    const item = transcript.tools.get(event.toolCallId);
+    if (item) {
+      Object.assign(item, { output: event.result, endedAt: Date.now(), state: event.isError ? "error" : "done" });
+      transcript.changed(item);
+      transcript.tools.delete(event.toolCallId);
+    }
   });
   function finishThinking() {
     if (thinking?.state === "running") {
       thinking.state = "done";
       thinking.endedAt = Date.now();
+      transcript.changed(thinking);
     }
   }
   pi.on("message_update", async (event) => {
@@ -661,7 +638,11 @@ export default function (pi: ExtensionAPI) {
     if (type === "thinking_start" || type === "thinking_delta") {
       if (thinking?.state !== "running") thinking = addThinking("running");
     } else if (type === "thinking_end") finishThinking();
-    streaming = display(event.message);
+    const text = display(event.message);
+    if (text?.text !== streaming?.text || text?.role !== streaming?.role) {
+      streaming = text;
+      transcript.changed();
+    }
   });
   function rememberFirstPrompt(message: unknown) {
     if (firstPrompt) return;
@@ -680,10 +661,10 @@ export default function (pi: ExtensionAPI) {
       finishThinking();
       if (!thinking && event.message.content.some(part => part.type === "thinking")) addThinking("done");
       thinking = undefined;
-      streaming = undefined;
+      if (streaming) { streaming = undefined; transcript.changed(); }
     }
     const item = display(event.message);
-    if (item) messages.push(item);
+    if (item) transcript.push(item);
   });
   pi.on("session_shutdown", async () => {
     sessionActive = false;

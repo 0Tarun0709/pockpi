@@ -39,6 +39,11 @@ html .badge[data-working="true"] { color: #196a37; background: #dcfce7; border-c
   @keyframes working-dots { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 }
 main { flex: 1; overflow-y: auto; overflow-anchor: none; padding: 12px clamp(12px, 4vw, 20px); }
+#history-controls { text-align: center; margin-bottom: 12px; }
+#load-history { width: auto; min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 8px; color: inherit; background: var(--panel, #252c25); font-size: 13px; }
+#load-history:hover:not(:disabled) { border-color: var(--accent, #c5e4a4); }
+#load-history:focus-visible { outline: 2px solid var(--accent, #c5e4a4); outline-offset: 2px; }
+#history-status:not(:empty) { display: block; margin-top: 6px; font-size: 13px; }
 .activity { margin: 12px 0; border: 1px solid var(--border, #465046); border-radius: 8px; }
 .activity > summary { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; padding: 8px 10px; font-size: 13px; color: var(--muted, #a8b4a5); list-style: none; }
 .activity > summary::-webkit-details-marker { display: none; }

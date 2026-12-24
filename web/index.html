@@ -25,6 +25,10 @@
       </div>
     </header>
     <main id="conversation" aria-label="Conversation">
+      <div id="history-controls" hidden>
+        <button type="button" id="load-history">Load older messages</button>
+        <span id="history-status" role="status"></span>
+      </div>
       <div id="messages"></div>
       <div class="example" id="notice" role="status">Connecting to Pi…</div>
     </main>

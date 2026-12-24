@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, copyFile, cp, symlink, rm, writeFile, readFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, cp, symlink, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,12 +8,8 @@ import { Server, request } from 'node:http';
 
 test('all-stop aborts, discards remote queue and stays disabled until enabled locally', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'pi-remote-test-'));
-  await mkdir(join(dir, 'extensions/pocket'), { recursive: true });
   process.env.PI_CODING_AGENT_DIR = join(dir, 'state');
-  await copyFile('extensions/pocket/index.ts', join(dir, 'extensions/pocket/index.ts'));
-  await copyFile('extensions/pocket/auth.ts', join(dir, 'extensions/pocket/auth.ts'));
-  await copyFile('extensions/pocket/tailscale.ts', join(dir, 'extensions/pocket/tailscale.ts'));
-  await copyFile('extensions/pocket/sessions.ts', join(dir, 'extensions/pocket/sessions.ts'));
+  await cp('extensions/pocket', join(dir, 'extensions/pocket'), { recursive: true });
   await cp('web', join(dir, 'web'), { recursive: true });
   await symlink(resolve('node_modules'), join(dir, 'node_modules'));
   const { default: extension } = await import(pathToFileURL(join(dir, 'extensions/pocket/index.ts')));
