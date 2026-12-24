@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Open long web transcripts with the latest 30 turns. Load older messages on
+  demand and send only transcript changes during polling.
+
 ## [0.3.1] - 2026-12-12
 
 ### Added
