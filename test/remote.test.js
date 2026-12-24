@@ -30,6 +30,7 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
     modelRegistry: { getAvailable: () => [first, second, outside] },
     scopedModels: [{ model: first }, { model: second }],
     sessionManager: { getSessionName: () => sessionName, getBranch: () => [
+      ...Array.from({ length: 30 }, (_, i) => ({ type: 'message', message: { role: 'user', content: i === 0 ? 'Oldest prompt' : '**literal**' } })),
       { type: 'custom', customType: 'pi-pocket-prompt', data: { via: 'tailscale' } },
       { type: 'message', timestamp: new Date(lastActiveAt - day).toISOString(), message: { role: 'user', content: '**literal**' } },
       { type: 'message', message: { role: 'assistant', timestamp: 1000, content: [ { type: 'text', text: '# Heading\n\n**bold**\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n```js\nhello()\n```\n\n<img src=x onerror="alert(1)"><script>alert(1)</script> [bad](javascript:alert(1))' }, { type: 'toolCall', id: 'old', name: 'read', arguments: { path: 'x' } } ] } },
@@ -75,9 +76,9 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
     assert.ok((await compressed.text()).length > 1000);
     assert.equal((await fetch(url + '/api/session', { headers: { cookie } }).then(r => r.json())).name, 'Example session');
     sessionName = '';
-    assert.equal((await fetch(url + '/api/session', { headers: { cookie } }).then(r => r.json())).name, '**literal**');
+    assert.equal((await fetch(url + '/api/session', { headers: { cookie } }).then(r => r.json())).name, 'Oldest prompt');
     const [listedSession] = await fetch(url + '/api/sessions', { headers: { cookie } }).then(r => r.json());
-    assert.equal(listedSession.name, '**literal**');
+    assert.equal(listedSession.name, 'Oldest prompt');
     assert.equal(listedSession.lastActiveAt, lastActiveAt);
     sessionName = 'Example session';
     assert.equal((await fetch(url + '/api/models')).status, 401);
@@ -277,6 +278,14 @@ test('renders streamed markdown safely and keeps user text literal', async () =>
     busy = false;
     await new Promise(resolve => setTimeout(resolve, 1600));
     assert.equal(send.getAttribute('aria-label'), 'Send message');
+    const history = document.querySelector('#history-controls');
+    assert.equal(history.hidden, false);
+    assert.equal(document.querySelector('.message.user .prompt-text').textContent, '**literal**');
+    history.querySelector('button').click();
+    for (let i = 0; i < 50 && !history.hidden; i++) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(history.hidden, true);
+    assert.equal(document.querySelector('.message.user .prompt-text').textContent, 'Oldest prompt');
+    assert.equal(document.querySelector('.markdown h1'), priorReply);
     let disconnects = 0;
     const originalFetch = dom.window.fetch;
     dom.window.fetch = (path, options) => path === '/api/disconnect-tailscale'

@@ -5,7 +5,8 @@ type ModelChoice = { provider: string; id: string; name?: string };
 type SessionState = {
   name?: string; project?: string; busy: boolean; queued: number; local: boolean;
   browser?: { id: string; label: string }; waiting?: { title?: string; kind: string };
-  model?: ModelChoice; messages: DisplayMessage[];
+  model?: ModelChoice; transcript: string; revision: number; after: number;
+  from?: number; messages?: DisplayMessage[]; history?: DisplayMessage[]; before?: string | null;
 };
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : '';
 
@@ -21,12 +22,15 @@ const form = document.querySelector<HTMLFormElement>('#composer')!;
 const prompt = document.querySelector<HTMLTextAreaElement>('#prompt')!;
 const conversation = document.querySelector<HTMLElement>('#conversation')!;
 const messages = document.querySelector<HTMLElement>('#messages')!;
+const historyControls = document.querySelector<HTMLElement>('#history-controls')!;
+const loadHistory = document.querySelector<HTMLButtonElement>('#load-history')!;
+const historyStatus = document.querySelector<HTMLElement>('#history-status')!;
 const jumpLatest = document.querySelector<HTMLButtonElement>('#jump-latest')!;
 const foldActivity = document.querySelector<HTMLInputElement>('#fold-activity')!;
 foldActivity.checked = localStorage.getItem('pockpi-fold-activity') === 'true';
 foldActivity.addEventListener('change', () => {
   localStorage.setItem('pockpi-fold-activity', String(foldActivity.checked));
-  void refresh();
+  drawTranscript();
 });
 function updateJump() {
   jumpLatest.hidden = conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight < 100;
@@ -227,8 +231,42 @@ function clearSession() {
     sessionTabs.hidden = true;
   }
 }
-let lastMessages = '';
 let stoppedAll = false;
+let refreshing = false;
+let transcript = '', revision = -1, after = 0, liveStart = 0;
+let older: DisplayMessage[] = [], live: DisplayMessage[] = [];
+let before: string | null = null;
+
+function drawTranscript(mode?: 'reset' | 'prepend') {
+  renderTranscript(messages, conversation, [...older, ...live], liveStart - older.length, transcript, mode);
+  updateJump();
+  updateActivityTimes();
+}
+
+loadHistory.addEventListener('click', async () => {
+  if (!before || stoppedAll || loadHistory.disabled) return;
+  const requested = transcript;
+  const cursor = before;
+  loadHistory.disabled = true;
+  loadHistory.textContent = 'Loading older messages…';
+  historyStatus.textContent = '';
+  try {
+    const response = await fetch(`${api('history')}?${new URLSearchParams({ transcript, before })}`, { cache: 'no-store' });
+    if (response.status === 409) { await refresh(); throw new Error('Transcript changed'); }
+    if (!response.ok) throw new Error('Could not load history');
+    const page: { messages: DisplayMessage[]; before: string | null } = await response.json();
+    if (stoppedAll || transcript !== requested || before !== cursor) return;
+    older = [...page.messages, ...older];
+    before = page.before;
+    historyControls.hidden = !before;
+    drawTranscript('prepend');
+  } catch {
+    if (!stoppedAll && transcript === requested) historyStatus.textContent = 'Could not load older messages. Try again.';
+  } finally {
+    loadHistory.disabled = false;
+    loadHistory.textContent = 'Load older messages';
+  }
+});
 let busy = false;
 let actionNotice = '';
 const picker = document.querySelector<HTMLDetailsElement>('.model-picker')!;
@@ -342,9 +380,11 @@ document.querySelector<HTMLButtonElement>('#disconnect-tailscale')!.addEventList
   }
 });
 async function refresh() {
-  if (stoppedAll) return;
+  if (stoppedAll || refreshing) return;
+  refreshing = true;
   try {
-    const response = await fetch(api('session'), { cache: 'no-store' });
+    const query = transcript ? `?${new URLSearchParams({ transcript, revision: String(revision), after: String(after) })}` : '';
+    const response = await fetch(api('session') + query, { cache: 'no-store' });
     if (response.status === 401) { location.replace('/pair'); return; }
     if (!response.ok) throw new Error('Disconnected');
     const session: SessionState = await response.json();
@@ -368,13 +408,21 @@ async function refresh() {
     notice.hidden = !session.waiting && !actionNotice;
     if (session.waiting) notice.textContent = `Pi is waiting for ${session.waiting.title || session.waiting.kind}. Answer it in the laptop terminal; remote answers are not supported yet.`;
     else if (actionNotice) notice.textContent = actionNotice;
-    const serialized = JSON.stringify([foldActivity.checked, session.messages]);
-    if (serialized !== lastMessages) {
-      renderTranscript(messages, conversation, session.messages);
-      lastMessages = serialized;
-      updateJump();
-    }
-    updateActivityTimes();
+    if (session.history) {
+      transcript = session.transcript;
+      liveStart = session.from!;
+      older = session.history;
+      live = session.messages!;
+      before = session.before ?? null;
+      historyControls.hidden = !before;
+      historyStatus.textContent = '';
+      drawTranscript('reset');
+    } else if (session.messages) {
+      live = [...live.slice(0, session.from! - liveStart), ...session.messages];
+      drawTranscript();
+    } else updateActivityTimes();
+    after = session.after;
+    revision = session.revision;
   } catch {
     if (stoppedAll) return;
     clearSession();
@@ -383,7 +431,7 @@ async function refresh() {
     status.dataset.working = 'false';
     notice.hidden = false;
     notice.textContent = selectedSession ? 'This session is unavailable. Tap the Pi icon to choose another.' : 'Cannot connect to Pi. Check that PockPi is still running on the laptop.';
-  }
+  } finally { refreshing = false; }
 }
 let sending = false;
 form.addEventListener('submit', async (event) => {

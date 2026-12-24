@@ -113,7 +113,12 @@ test('another session cannot bypass an all-stop made after it started', async ()
     const post = (action, data, origin = localUrl) => fetch(localUrl + path + '/' + action, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(data) });
     assert.equal((await fetch(localUrl + '/?session=' + entries[1].id)).status, 200);
     const state = async () => (await fetch(localUrl + path + '/session')).json();
-    assert.deepEqual((await state()).messages, [{ role: 'user', text: 'Second history' }]);
+    const initial = await state();
+    assert.deepEqual(initial.history, [{ role: 'user', text: 'Second history' }]);
+    const query = new URLSearchParams({ transcript: initial.transcript, revision: initial.revision, after: initial.after });
+    assert.equal((await (await fetch(`${localUrl}${path}/session?${query}`)).json()).history, undefined);
+    const stale = new URLSearchParams({ transcript: 'stale', before: 'h0' });
+    assert.equal((await fetch(`${localUrl}${path}/history?${stale}`)).status, 409);
     assert.equal((await post('prompt', { text: 'wrong origin' }, 'https://invalid.example')).status, 403);
     assert.equal((await post('prompt', { text: 'only to second' })).status, 202);
     assert.equal((await state()).queued, 1);

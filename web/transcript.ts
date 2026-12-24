@@ -5,7 +5,7 @@ declare const DOMPurify: typeof import('dompurify').default;
 declare const marked: typeof import('marked').marked;
 
 declare global {
-  var renderTranscript: (root: HTMLElement, scroller: HTMLElement, messages: DisplayMessage[]) => void;
+  var renderTranscript: (root: HTMLElement, scroller: HTMLElement, messages: DisplayMessage[], offset: number, transcript: string, mode?: 'reset' | 'prepend') => void;
 }
 
 type Activity = ToolMessage | ThinkingMessage;
@@ -192,8 +192,14 @@ globalThis.renderTranscript = (() => {
     return message;
   }
 
-  return (root: HTMLElement, scroller: HTMLElement, messages: DisplayMessage[]) => {
-    const follow = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 100;
+  return (root: HTMLElement, scroller: HTMLElement, messages: DisplayMessage[], offset: number, transcript: string, mode?: 'reset' | 'prepend') => {
+    if (mode === 'reset') {
+      root.replaceChildren();
+      rows = [];
+      groups.clear();
+      openTools.clear();
+    }
+    const follow = mode === 'reset' || (mode !== 'prepend' && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 100);
     const viewportTop = scroller.getBoundingClientRect().top;
     const anchor = !follow && rows.find(({ node }) => node.getBoundingClientRect().bottom > viewportTop);
     const anchorTop = anchor ? anchor.node.getBoundingClientRect().top : 0;
@@ -215,7 +221,7 @@ globalThis.renderTranscript = (() => {
     messages.forEach((item, index) => {
       if (item.role === 'tool' || item.role === 'thinking') { steps.push(item); newest = index > latestTurn; return; }
       flush();
-      add(`${item.role}:${index}`, item, () => {
+      add(`${item.role}:${transcript}:${offset + index}`, item, () => {
         if (item.role !== 'source') return reply(item);
         const source = document.createElement('div');
         source.className = 'source-label';
